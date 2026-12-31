@@ -38,6 +38,28 @@ class T(unittest.TestCase):
             n = f.neighbours()
         self.assertEqual((len(n), n[0], n[-1]), (508, "192.168.1.1", "10.0.0.254"))
 
+    def test_butun_mesajlarin_ingilizcesi_var(self):
+        import ast
+        tree = ast.parse(Path(f.__file__).read_text("utf-8"))
+        texts = [c.args[0].value for c in ast.walk(tree) if isinstance(c, ast.Call)
+                 and getattr(c.func, "id", "") in ("UserError", "PrinterError", "message", "tr")
+                 and c.args and isinstance(c.args[0], ast.Constant)]
+        self.assertGreater(len(texts), 20)
+        self.assertEqual([x for x in texts if x not in f.EN], [])
+
+    def test_dil_secimi_hatirlanir(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = f.Tracker(Path(d) / "v.json")
+            t.set_lang("en"); self.assertEqual(f.Tracker(t.path).state()["error"], "No printer address yet")
+            t.set_lang("tr"); self.assertEqual(t.state()["error"], "Yazıcı adresi girilmedi")
+
+    def test_eski_surumden_gecen_turkce_kalir(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(f, "system_lang", return_value="en"):
+            p = Path(d) / "v.json"
+            self.assertEqual(f.Tracker(p).state()["error"], "No printer address yet")
+            p.write_text('{"printer": {}}', "utf-8")
+            self.assertEqual(f.Tracker(p).state()["error"], "Yazıcı adresi girilmedi")
+
     def test_eski_surum_acikken_uyarir(self):
         with mock.patch.object(f, "running_app", return_value="eski"), mock.patch.object(f, "message") as m, \
                 mock.patch.object(f, "Server", side_effect=OSError):

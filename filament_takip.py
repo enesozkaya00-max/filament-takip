@@ -9,6 +9,7 @@ import math
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -34,6 +35,55 @@ DENSITY = {"PLA": 1.24, "PETG": 1.27, "PET": 1.27, "PCTG": 1.23, "ABS": 1.04, "A
 GAP_S = 15          # yoklamalar arası bundan uzunsa tüketim plana göre dağıtılır
 NOISE_MM = 0.5
 OBJECTS = "print_stats&toolhead=extruder&print_task_config&filament_detect=info&virtual_sdcard=progress"
+
+
+EN = {
+    "Yazıcı erişimi reddetti. Yazıcıda LAN erişimini aç veya ayarlara API anahtarı gir.":
+        "The printer refused access. Turn on LAN access on the printer or enter an API key in settings.",
+    "Yazıcı hatası": "Printer error", "Yazıcıya ulaşılamıyor": "Can't reach the printer",
+    "Yazıcı hazır değil veya bu cihaz bir Snapmaker U1 değil":
+        "The printer isn't ready, or this device isn't a Snapmaker U1",
+    "Yazıcı adresi girilmedi": "No printer address yet", "Bağlanılıyor…": "Connecting…",
+    "Beklenmeyen hata": "Unexpected error",
+    "Geçerli bir IP adresi gir, örnek: 192.168.1.50": "Enter a valid IP address, e.g. 192.168.1.50",
+    "Slot bulunamadı": "Slot not found", "Bu slotta filament takılı değil": "No filament is loaded in this slot",
+    "Önce yazıcı ekranından filament türünü ve rengini seç":
+        "First set the filament type and color on the printer screen",
+    "Geçerli bir ağırlık gir": "Enter a valid weight", "Makara bulunamadı": "Spool not found",
+    "Bu makara başka bir slotta takılı görünüyor": "This spool appears to be loaded in another slot",
+    "Takılı makara arşivlenemez": "A loaded spool can't be archived",
+    "Geçersiz tema": "Invalid theme", "Geçersiz dil": "Invalid language", "Kayıt bulunamadı": "Record not found",
+    "Baskı sürerken geri alınamaz": "This can't be undone while the print is running",
+    "Erişim yok": "No access", "Yok": "Not found", "Geçersiz istek": "Invalid request",
+    "Eski sürüm hâlâ açık. Görev çubuğundaki siyah 'Filament Takip' penceresini kapatıp programı yeniden aç.":
+        "The old version is still open. Close the black 'Filament Takip' window on the taskbar, then open the app again.",
+    "Program için boş bir bağlantı noktası bulunamadı.": "No free port was found for the app.",
+    "Filament Takip tarayıcıda açıldı. Programı kapatmak için Tamam'a bas.":
+        "Filament Takip has opened in your browser. Press OK to close the app.",
+}
+
+
+def system_lang():
+    """Bilgisayarın dili Türkçeyse 'tr', değilse 'en'."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            return "tr" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x1F else "en"
+        if sys.platform == "darwin":
+            out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True,
+                                 text=True, timeout=5).stdout
+            return "tr" if out.strip(' (\n"').startswith("tr") else "en"
+    except Exception:
+        pass
+    env = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return "tr" if env.startswith("tr") else "en"
+
+
+LANG = system_lang()
+
+
+def tr(text):
+    return EN.get(text, text) if LANG == "en" else text
 
 
 class PrinterError(Exception):
@@ -72,9 +122,9 @@ class Printer:
                 if e.code in (401, 403):
                     raise PrinterError("Yazıcı erişimi reddetti. Yazıcıda LAN erişimini aç "
                                        "veya ayarlara API anahtarı gir.")
-                err = f"Yazıcı HTTP {e.code} döndürdü"
+                err = f"{tr('Yazıcı hatası')}: HTTP {e.code}"
             except (OSError, ValueError, KeyError, TypeError) as e:
-                err = f"Yazıcıya ulaşılamıyor ({getattr(e, 'reason', None) or e})"
+                err = f"{tr('Yazıcıya ulaşılamıyor')} ({getattr(e, 'reason', None) or e})"
         raise PrinterError(err)
 
     def status(self):
@@ -244,11 +294,14 @@ class Tracker:
         self.dirty = False
         self.saved_at = 0
         self.d = {"printer": {}, "spools": [], "slots": [None] * SLOTS, "entries": [],
-                  "jobs": {}, "baseline": None, "cur": None, "next_id": 1, "theme": "auto"}
+                  "jobs": {}, "baseline": None, "cur": None, "next_id": 1, "theme": "auto", "lang": None}
         if self.path.exists():
-            self.d.update(json.loads(self.path.read_text("utf-8")))
+            saved = json.loads(self.path.read_text("utf-8"))
+            saved.setdefault("lang", "tr")      # yalnız Türkçe olan sürümden geçiş: dil değişmesin
+            self.d.update(saved)
         self.printer = None
         self._make_printer()
+        self.apply_lang()
 
     def _make_printer(self):
         p = self.d["printer"]
@@ -533,7 +586,7 @@ class Tracker:
                     if printer is self.printer:
                         self.error = str(e)
                 except Exception as e:      # takip iş parçacığı asla ölmesin
-                    self.error = f"Beklenmeyen hata: {type(e).__name__}: {e}"
+                    self.error = f"{tr('Beklenmeyen hata')}: {type(e).__name__}: {e}"
             self.wake.wait(1.0 if not self.error else 5.0)
             self.wake.clear()
 
@@ -621,6 +674,18 @@ class Tracker:
             self.d["theme"] = theme
             self.save()
 
+    def apply_lang(self):
+        global LANG
+        LANG = self.d["lang"] or system_lang()
+
+    def set_lang(self, lang):
+        if lang not in ("tr", "en"):
+            raise UserError("Geçersiz dil")
+        with self.lock:
+            self.d["lang"] = lang
+            self.apply_lang()
+            self.save()
+
     def undo(self, eid):
         with self.lock:
             e = next((e for e in self.d["entries"] if e["id"] == eid), None)
@@ -642,7 +707,7 @@ class Tracker:
             p = self.d["printer"]
             return {
                 "app": "filament-takip", "theme": self.d["theme"], "printer": {"host": p.get("host", ""), "has_key": bool(p.get("api_key"))},
-                "error": self.error, "live": self.live,
+                "error": self.error and tr(self.error), "live": self.live,
                 "slots": [s and dict({k: v for k, v in s.items() if k not in ("uid", "pending")},
                                      pending=sum(s["pending"].values()), need=need[i])
                           for i, s in enumerate(self.d["slots"])],
@@ -661,6 +726,7 @@ def make_handler(tracker, local_only, show=lambda: None):
         "/api/slot/link": lambda b: tracker.link(b.get("slot"), b.get("spool")),
         "/api/spool": lambda b: tracker.edit(b.get("id"), b.get("grams"), b.get("name"), b.get("archived")),
         "/api/theme": lambda b: tracker.set_theme(b.get("theme")),
+        "/api/lang": lambda b: tracker.set_lang(b.get("lang")),
         "/api/undo": lambda b: tracker.undo(b.get("id")),
     }
 
@@ -680,7 +746,7 @@ def make_handler(tracker, local_only, show=lambda: None):
         def allowed(self):
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
             if local_only and host not in ("127.0.0.1", "localhost"):
-                self.reply(403, {"error": "Erişim yok"})
+                self.reply(403, {"error": tr("Erişim yok")})
                 return False
             return True
 
@@ -691,28 +757,28 @@ def make_handler(tracker, local_only, show=lambda: None):
                 name, ctype = FILES[self.path]
                 body = (WEB / name).read_bytes()
                 if self.path == "/":        # tema ilk çizimden önce belli olsun
-                    body = body.replace(b"__TEMA__", tracker.d["theme"].encode())
+                    body = body.replace(b"__TEMA__", tracker.d["theme"].encode()).replace(b"__DIL__", LANG.encode())
                 self.reply(200, body, ctype)
             elif self.path == "/api/state":
                 self.reply(200, tracker.state())
             else:
-                self.reply(404, {"error": "Yok"})
+                self.reply(404, {"error": tr("Yok")})
 
         def do_POST(self):
             if not self.allowed():
                 return
             # JSON şartı, başka sitelerin bu adrese form göndermesini engeller.
             if self.headers.get("Content-Type") != "application/json" or self.path not in actions:
-                return self.reply(400, {"error": "Geçersiz istek"})
+                return self.reply(400, {"error": tr("Geçersiz istek")})
             try:
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
                 if not isinstance(body, dict):
                     raise ValueError
                 self.reply(200, actions[self.path](body) or tracker.state())
             except UserError as e:
-                self.reply(400, {"error": str(e)})
+                self.reply(400, {"error": tr(str(e))})
             except ValueError:
-                self.reply(400, {"error": "Geçersiz istek"})
+                self.reply(400, {"error": tr("Geçersiz istek")})
 
     return Handler
 
@@ -742,6 +808,7 @@ def import_old(target, folder):
 
 
 def message(text):
+    text = tr(text)
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, text, "Filament Takip", 0x40)

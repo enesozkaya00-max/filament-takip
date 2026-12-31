@@ -1,13 +1,17 @@
 # Filament Takip
 
+**Türkçe** | [English](README.en.md)
+
 Snapmaker U1 için filament takip programı. Taktığın filamentin ağırlığını bir kez girersin; program baskılarda harcanan gramı düşer, makarayı renginden ve türünden tanır, yeniden taktığında kalan gramı gösterir.
 
 ## Kullanım
-1. Programı indirip aç. Python veya başka bir şey kurman gerekmez.
+1. Sistemine uygun dosyayı [Releases](https://github.com/enesozkaya00-max/filament-takip/releases/latest) sayfasından indirip aç. Python veya başka bir şey kurman gerekmez.
 2. Program aynı ağdaki yazıcıyı kendisi arar; bulununca **Bağlan** düğmesine bas. Bulamazsa IP adresini elle girebilirsin (yazıcı ekranında Wi-Fi ayarlarında yazar).
-3. Takılı filamentlerin ağırlığını gir.
+3. Takılı filamentlerin ağırlığını gram olarak gir.
 
-Program imzasız olduğu için ilk açılışta Windows "Bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**.
+Program bilgisayarın diline göre Türkçe veya İngilizce açılır; sağ üstteki düğmeyle değiştirebilirsin.
+
+Program imzasız olduğu için ilk açılışta Windows "Bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**. Mac'te **Sistem Ayarları → Gizlilik ve Güvenlik** bölümünden izin ver.
 
 Program yazıcıdan yalnızca bilgi okur. Kayıtlar yalnızca bu bilgisayarda durur:
 - Windows: `%APPDATA%\FilamentTakip\veri.json`
