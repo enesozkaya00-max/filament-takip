@@ -1,0 +1,41 @@
+# v1.0.0 gibi bir etiket gönderilince Windows, Mac ve Linux sürümlerini derleyip yayımlar.
+name: Derle
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  derle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, ad: Windows, paket: pywebview}
+          - {os: macos-latest, ad: Mac-AppleSilicon, paket: pywebview}
+          - {os: ubuntu-22.04, ad: Linux, paket: "pywebview[qt]"}
+    runs-on: ${{ matrix.os }}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install "${{ matrix.paket }}" pyinstaller pillow
+      - run: python test/test_takip.py && python test/test_masaustu.py
+      - run: python -m PyInstaller --noconfirm FilamentTakip.spec
+      - name: Paketle
+        run: |
+          mkdir cikti
+          case "$RUNNER_OS" in
+            Windows) cp dist/FilamentTakip.exe cikti/FilamentTakip-Windows.exe ;;
+            macOS) ditto -c -k --keepParent "dist/Filament Takip.app" "cikti/FilamentTakip-${{ matrix.ad }}.zip" ;;
+            Linux) tar -czf cikti/FilamentTakip-Linux.tar.gz -C dist FilamentTakip ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.ad }}", path: cikti}
+      - if: startsWith(github.ref, 'refs/tags/')
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" cikti/* --clobber

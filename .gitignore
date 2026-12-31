@@ -1,0 +1,5 @@
+veri.json
+veri.tmp
+__pycache__/
+build/
+dist/
