@@ -1,6 +1,7 @@
 """Snapmaker U1 filament takibi (masaüstü uygulaması).
 
-Yazıcıyı yalnızca OKUR (Moonraker HTTP API); yazıcıya hiçbir komut göndermez.
+Yazıcıyı Moonraker HTTP API ile okur. Yazıcıya yalnızca kullanıcı PREFS içindeki bir
+ayarı değiştirdiğinde istek gönderir; baskıyı veya hareketleri hiç yönetmez.
 """
 import argparse
 import ipaddress
@@ -34,6 +35,10 @@ DENSITY = {"PLA": 1.24, "PETG": 1.27, "PET": 1.27, "PCTG": 1.23, "ABS": 1.04, "A
            "TPU": 1.21, "PVA": 1.23, "PA": 1.14, "PC": 1.20, "PP": 0.90, "HIPS": 1.04}
 GAP_S = 15          # yoklamalar arası bundan uzunsa tüketim plana göre dağıtılır
 NOISE_MM = 0.5
+# Yazıcının kendi "Print Preferences" ayarları ve izin verilen değerleri
+PREFS = {"auto_replenish_filament": (0, 1), "replenish_ignore_color": (0, 1),
+         "filament_entangle_detect": (0, 1), "filament_entangle_sen": ("low", "medium", "high"),
+         "end_led_turn_off": (0, 1)}
 OBJECTS = "print_stats&toolhead=extruder&print_task_config&filament_detect=info&virtual_sdcard=progress"
 
 
@@ -52,6 +57,10 @@ EN = {
     "Geçerli bir ağırlık gir": "Enter a valid weight", "Makara bulunamadı": "Spool not found",
     "Bu makara başka bir slotta takılı görünüyor": "This spool appears to be loaded in another slot",
     "Takılı makara arşivlenemez": "A loaded spool can't be archived",
+    "Aç": "Open", "Çıkış": "Quit",
+    "Program burada çalışmaya devam ediyor.": "The app is still running here.",
+    "Geçersiz ayar": "Invalid setting", "Yazıcı bağlı değil": "The printer isn't connected",
+    "Yazıcı ayarı kabul etmedi": "The printer didn't accept the setting",
     "Geçersiz tema": "Invalid theme", "Geçersiz dil": "Invalid language", "Kayıt bulunamadı": "Record not found",
     "Baskı sürerken geri alınamaz": "This can't be undone while the print is running",
     "Erişim yok": "No access", "Yok": "Not found", "Geçersiz istek": "Invalid request",
@@ -132,6 +141,25 @@ class Printer:
         if not st.get("print_stats") or not st.get("print_task_config"):
             raise PrinterError("Yazıcı hazır değil veya bu cihaz bir Snapmaker U1 değil")
         return st
+
+    def set_pref(self, key, value):
+        """Ayarı yazar, sonra yazıcıdan geri okuyup gerçekten değiştiğini doğrular."""
+        req = urllib.request.Request(
+            f"http://{self.host}:{self.port or 7125}/printer/print_task_config/set_print_preferences",
+            json.dumps({key: value}).encode(), {"Content-Type": "application/json"})
+        if self.api_key:
+            req.add_header("X-Api-Key", self.api_key)
+        try:
+            with urllib.request.urlopen(req, timeout=8) as r:
+                ok = json.load(r)["result"].get("state") == "success"
+        except urllib.error.HTTPError:
+            ok = False
+        except (OSError, ValueError, KeyError, AttributeError):
+            raise PrinterError(tr("Yazıcıya ulaşılamıyor"))
+        prefs = read_prefs(self.get("/printer/objects/query?print_task_config")["status"]["print_task_config"])
+        if not ok or prefs.get(key) != value:
+            raise PrinterError("Yazıcı ayarı kabul etmedi")
+        return prefs
 
     def jobs(self, limit=50):
         return self.get(f"/server/history/list?limit={limit}&order=desc")["jobs"]
@@ -256,6 +284,12 @@ def colour_distance(a, b):
         return 10 ** 9
 
 
+def read_prefs(cfg):
+    """Bu yazılım sürümünün desteklediği ayarlar; açık/kapalı olanlar 1/0."""
+    out = {k: int(cfg[k]) if isinstance(cfg[k], bool) else cfg[k] for k in PREFS if k in cfg}
+    return {k: v for k, v in out.items() if v in PREFS[k]}
+
+
 def read_slots(st):
     cfg = st["print_task_config"]
     rfid = (st.get("filament_detect") or {}).get("info") or []
@@ -288,13 +322,16 @@ class Tracker:
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.error = "Yazıcı adresi girilmedi"
+        self.on_keep = None       # sağ alt simge kurulunca atanır; yoksa Açık kal desteklenmiyor
         self.live = None
+        self.prefs, self.pref_rev = {}, 0
         self.estimate = (None, None, 0)     # (iş, saniye, sorgu zamanı)
         self.last_ok = 0
         self.dirty = False
         self.saved_at = 0
         self.d = {"printer": {}, "spools": [], "slots": [None] * SLOTS, "entries": [],
-                  "jobs": {}, "baseline": None, "cur": None, "next_id": 1, "theme": "auto", "lang": None}
+                  "jobs": {}, "baseline": None, "cur": None, "next_id": 1, "theme": "auto", "lang": None,
+                  "keep": False}
         if self.path.exists():
             saved = json.loads(self.path.read_text("utf-8"))
             saved.setdefault("lang", "tr")      # yalnız Türkçe olan sürümden geçiş: dil değişmesin
@@ -467,6 +504,7 @@ class Tracker:
         return job
 
     def poll(self):
+        rev = self.pref_rev
         st = self.printer.status()
         ps, cfg = st["print_stats"], st["print_task_config"]
         tool = slot_of((st.get("toolhead") or {}).get("extruder"))
@@ -507,6 +545,8 @@ class Tracker:
                          "left": left, "total": None if left is None else printed + left,
                          "layer": (ps.get("info") or {}).get("current_layer"),
                          "layers": (ps.get("info") or {}).get("total_layer")}
+            if rev == self.pref_rev:        # bu sırada ayar değiştiyse eski değeri gösterme
+                self.prefs = read_prefs(cfg)
             self.last_ok, self.error = now, None
             if self.printer.port != self.d["printer"].get("port"):
                 self.d["printer"]["port"] = self.printer.port
@@ -667,12 +707,34 @@ class Tracker:
                 s["archived"] = bool(archived)
             self.save()
 
+    def set_pref(self, key, value):
+        if key not in PREFS or isinstance(value, bool) or value not in PREFS[key]:
+            raise UserError("Geçersiz ayar")
+        printer = self.printer
+        if not printer or self.error:
+            raise UserError("Yazıcı bağlı değil")
+        try:
+            prefs = printer.set_pref(key, value)
+        except PrinterError as e:
+            raise UserError(str(e))
+        with self.lock:
+            if printer is self.printer:
+                self.prefs, self.pref_rev = prefs, self.pref_rev + 1
+
     def set_theme(self, theme):
         if theme not in ("auto", "light", "dark"):
             raise UserError("Geçersiz tema")
         with self.lock:
             self.d["theme"] = theme
             self.save()
+
+    def set_keep(self, on):
+        if not isinstance(on, bool) or not self.on_keep:
+            raise UserError("Geçersiz ayar")
+        with self.lock:
+            self.d["keep"] = on
+            self.save()
+        self.on_keep()
 
     def apply_lang(self):
         global LANG
@@ -706,8 +768,10 @@ class Tracker:
                         for i, (p, d) in enumerate(zip(self.plan(cur), cur["slots_mm"]))]
             p = self.d["printer"]
             return {
-                "app": "filament-takip", "theme": self.d["theme"], "printer": {"host": p.get("host", ""), "has_key": bool(p.get("api_key"))},
+                "app": "filament-takip", "theme": self.d["theme"],
+                "keep": bool(self.d["keep"]), "tray": bool(self.on_keep), "printer": {"host": p.get("host", ""), "has_key": bool(p.get("api_key"))},
                 "error": self.error and tr(self.error), "live": self.live,
+                "prefs": self.prefs,
                 "slots": [s and dict({k: v for k, v in s.items() if k not in ("uid", "pending")},
                                      pending=sum(s["pending"].values()), need=need[i])
                           for i, s in enumerate(self.d["slots"])],
@@ -725,7 +789,9 @@ def make_handler(tracker, local_only, show=lambda: None):
         "/api/slot/new": lambda b: tracker.new_spool(b.get("slot"), b.get("grams"), b.get("name")),
         "/api/slot/link": lambda b: tracker.link(b.get("slot"), b.get("spool")),
         "/api/spool": lambda b: tracker.edit(b.get("id"), b.get("grams"), b.get("name"), b.get("archived")),
+        "/api/pref": lambda b: tracker.set_pref(b.get("key"), b.get("value")),
         "/api/theme": lambda b: tracker.set_theme(b.get("theme")),
+        "/api/keep": lambda b: tracker.set_keep(b.get("on")),
         "/api/lang": lambda b: tracker.set_lang(b.get("lang")),
         "/api/undo": lambda b: tracker.undo(b.get("id")),
     }
@@ -874,7 +940,7 @@ def main():
     try:
         if a.penceresiz:
             threading.Event().wait()
-        elif not open_window(url, windows):
+        elif not open_window(url, windows, tracker):
             webbrowser.open(url)
             if sys.platform == "win32":
                 message("Filament Takip tarayıcıda açıldı. Programı kapatmak için Tamam'a bas.")
@@ -888,7 +954,64 @@ def main():
             tracker.save()
 
 
-def open_window(url, windows):
+def add_tray(window, tracker):
+    """Windows'ta sağ alttaki simge. Açık kal etkinken pencereyi kapatmak onu yalnızca gizler."""
+    from System import Action
+    from System.Windows.Forms import CloseReason, ContextMenuStrip, FormWindowState, MouseButtons, NotifyIcon
+    form = window.native
+    icon, menu = NotifyIcon(), ContextMenuStrip()
+    leaving, told = [], []
+
+    def show(*_):
+        form.Show()
+        if form.WindowState == FormWindowState.Minimized:
+            form.WindowState = FormWindowState.Normal
+        form.Activate()
+
+    def leave(*_):
+        leaving.append(1)
+        form.Close()
+
+    def closing(_, e):
+        # Windows kapanırken engel olma; yalnızca kullanıcının kapatmasını gizlemeye çevir
+        if not tracker.d["keep"] or leaving or e.CloseReason != CloseReason.UserClosing:
+            return
+        e.Cancel = True
+        form.Hide()
+        if not told:
+            told.append(1)
+            icon.ShowBalloonTip(4000, "Filament Takip", tr("Program burada çalışmaya devam ediyor."), 0)
+
+    def closed(*_):
+        icon.Visible = False
+        icon.Dispose()
+
+    def label(*_):
+        open_item.Text, quit_item.Text = tr("Aç"), tr("Çıkış")
+
+    def refresh():
+        icon.Visible = bool(tracker.d["keep"])
+
+    def setup():
+        nonlocal open_item, quit_item
+        open_item, quit_item = menu.Items.Add("-"), menu.Items.Add("-")
+        label()
+        open_item.Click += show
+        quit_item.Click += leave
+        menu.Opening += label
+        icon.Icon, icon.Text, icon.ContextMenuStrip = form.Icon, "Filament Takip", menu
+        icon.MouseClick += lambda _, e: show() if e.Button == MouseButtons.Left else None
+        form.FormClosing += closing
+        form.FormClosed += closed
+        refresh()
+        tracker.on_keep = lambda: form.BeginInvoke(Action(refresh))
+
+    open_item = quit_item = None
+    form.Invoke(Action(setup))
+    return icon
+
+
+def open_window(url, windows, tracker):
     """Pencereyi açar, kapanana kadar bekler. Sistemde uygun web bileşeni yoksa False."""
     try:
         import webview
@@ -898,6 +1021,8 @@ def open_window(url, windows):
                 return False
         windows.append(webview.create_window("Filament Takip", url, width=1240, height=860,
                                              min_size=(420, 560), text_select=True))
+        if sys.platform == "win32":
+            windows[0].events.shown += lambda: add_tray(windows[0], tracker)
         webview.start()
         return True
     except Exception as e:

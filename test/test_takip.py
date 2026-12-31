@@ -120,6 +120,28 @@ class T(unittest.TestCase):
         self.u.start("i"); self.t.poll(); self.u.extrude(10000); self.t.poll()
         self.assertAlmostEqual(self.left(0), 1000 - 29.83, places=1)
 
+    def test_yazici_ayari_degisir_ve_dogrulanir(self):
+        self.assertEqual(self.t.state()["prefs"]["auto_replenish_filament"], 0)
+        self.t.set_pref("auto_replenish_filament", 1)
+        self.assertTrue(self.u.prefs["auto_replenish_filament"])
+        self.assertEqual(self.t.state()["prefs"]["auto_replenish_filament"], 1)
+        self.t.set_pref("filament_entangle_sen", "low"); self.t.poll()
+        self.assertEqual(self.t.state()["prefs"]["filament_entangle_sen"], "low")
+        self.assertEqual([p for p, _ in self.u.posts], ["/printer/print_task_config/set_print_preferences"] * 2)
+
+    def test_gecersiz_veya_reddedilen_ayar(self):
+        for k, v in (("auto_replenish_filament", 2), ("auto_replenish_filament", True), ("gcode", "G28"),
+                     ("filament_entangle_sen", "x"), ("filament_entangle_sen", None)):
+            with self.assertRaises(UserError): self.t.set_pref(k, v)
+        self.assertEqual(self.u.posts, [])                      # yazıcıya hiç gitmemeli
+        self.u.reject = True
+        with self.assertRaises(UserError): self.t.set_pref("end_led_turn_off", 0)
+        self.assertEqual(self.t.state()["prefs"]["end_led_turn_off"], 1)
+
+    def test_yalnizca_okurken_yaziciya_yazilmaz(self):
+        self.t.new_spool(0, 1000); self.u.start("z"); self.t.poll(); self.u.extrude(100); self.t.poll()
+        self.u.end(); self.t.poll(); self.assertEqual(self.u.posts, [])
+
     def test_kalan_sure(self):
         self.assertEqual(time_left(32115, 3755, 0.04), 28360)
         self.assertAlmostEqual(time_left(1000, 1900, 0.95), 100)    # tahmin aşıldı

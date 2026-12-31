@@ -47,6 +47,16 @@ class T(unittest.TestCase):
         self.assertGreater(len(texts), 20)
         self.assertEqual([x for x in texts if x not in f.EN], [])
 
+    def test_acik_kal_hatirlanir(self):
+        with tempfile.TemporaryDirectory() as d:
+            t, calls = f.Tracker(Path(d) / "v.json"), []
+            self.assertEqual((t.state()["keep"], t.state()["tray"]), (False, False))
+            with self.assertRaises(f.UserError): t.set_keep(True)       # simge yoksa açılamaz
+            t.on_keep = lambda: calls.append(1)
+            with self.assertRaises(f.UserError): t.set_keep("x")
+            t.set_keep(True); self.assertEqual(calls, [1])
+            self.assertTrue(f.Tracker(t.path).state()["keep"])
+
     def test_dil_secimi_hatirlanir(self):
         with tempfile.TemporaryDirectory() as d:
             t = f.Tracker(Path(d) / "v.json")

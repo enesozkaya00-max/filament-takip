@@ -15,7 +15,11 @@ The app opens in Turkish or English depending on your system language. You can s
 
 The app is not code-signed, so Windows may show "Windows protected your PC" the first time: choose **More info → Run anyway**. On a Mac, allow it under **System Settings → Privacy & Security**.
 
-The app only reads from the printer and never sends it commands. Your records stay on your computer:
+Under **Printer features** you can turn auto refill, refill with a different color, tangle detection (and its sensitivity) and the end-of-print light on or off. The printer's Auto Mapping setting can only be changed on its own screen.
+
+On Windows, turn on **Keep running** at the top and closing the window leaves the app running in the icon at the bottom right. Click the icon to open it again, or right-click it and choose **Quit** to close it completely.
+
+The app sends something to the printer only when you change one of these settings; otherwise it just reads. Your records stay on your computer:
 - Windows: `%APPDATA%\FilamentTakip\veri.json`
 - Mac: `~/Library/Application Support/FilamentTakip/veri.json`
 - Linux: `~/.local/share/FilamentTakip/veri.json`
@@ -37,7 +41,11 @@ Program bilgisayarın diline göre Türkçe veya İngilizce açılır; sağ üst
 
 Program imzasız olduğu için ilk açılışta Windows "Bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**. Mac'te **Sistem Ayarları → Gizlilik ve Güvenlik** bölümünden izin ver.
 
-Program yazıcıdan yalnızca bilgi okur. Kayıtlar yalnızca bu bilgisayarda durur:
+**Yazıcı özellikleri** bölümünden filament bitince otomatik devam etmeyi, farklı renkle devam etmeyi, dolanma algılamayı (ve hassasiyetini) ve baskı sonunda ışığın kapanmasını açıp kapatabilirsin. Otomatik eşleme ayarı yalnızca yazıcının kendi ekranından değiştirilebilir.
+
+Windows'ta üstteki **Açık kal** seçeneğini açarsan pencereyi kapattığında program sağ alttaki simgede çalışmaya devam eder. Yeniden açmak için simgeye tıkla, tamamen kapatmak için sağ tıklayıp **Çıkış** seç.
+
+Program yazıcıya yalnızca bu ayarlardan birini değiştirdiğinde istek gönderir, bunun dışında sadece bilgi okur. Kayıtlar yalnızca bu bilgisayarda durur:
 - Windows: `%APPDATA%\FilamentTakip\veri.json`
 - Mac: `~/Library/Application Support/FilamentTakip/veri.json`
 - Linux: `~/.local/share/FilamentTakip/veri.json`

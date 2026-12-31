@@ -11,11 +11,24 @@ class FakeU1:
         self.ps = dict(filename="", total_duration=0, print_duration=0, filament_used=0, state="standby",
                        info=dict(current_layer=None, total_layer=None))
         self.estimate = 5400
+        self.prefs = dict(auto_replenish_filament=False, replenish_ignore_color=True, filament_entangle_detect=True,
+                          filament_entangle_sen="high", end_led_turn_off=True)
+        self.reject, self.posts = False, []
         self.tool, self.map, self.jobs = 0, list(range(4)) + [0] * 28, []
         fake = self
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a): pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.posts.append((self.path, body))
+                # Gerçek yazılım gibi: açık/kapalı ayarlar yalnızca tam sayı kabul eder.
+                ok = not fake.reject and all(type(v) is (str if k == "filament_entangle_sen" else int) for k, v in body.items())
+                if ok:
+                    fake.prefs.update({k: v if isinstance(v, str) else bool(v) for k, v in body.items()})
+                d = json.dumps({"result": {"state": "success" if ok else "error"}}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(d))); self.end_headers()
+                self.wfile.write(d)
             def do_GET(self):
                 if self.path.startswith("/printer/objects"):
                     r = {"status": fake.status()}
@@ -36,7 +49,7 @@ class FakeU1:
         col = lambda k: [f[k] for f in self.fil]
         return {"print_stats": dict(self.ps), "virtual_sdcard": {"progress": 0.5}, "toolhead": {"extruder": "extruder" + (str(self.tool) if self.tool else "")},
                 "filament_detect": {"info": [{"CARD_UID": u, "OFFICIAL": bool(u)} for u in self.uid]},
-                "print_task_config": {
+                "print_task_config": {**self.prefs,
                     "filament_vendor": col(0), "filament_type": col(1), "filament_sub_type": col(2),
                     "filament_color_rgba": [c + "FF" for c in col(3)],
                     "filament_color_multi": [{"nums": 1, "colors": [c]} for c in col(3)],
