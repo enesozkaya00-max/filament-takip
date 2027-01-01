@@ -20,7 +20,7 @@ header{display:flex;align-items:center;gap:14px;margin-bottom:20px}header img{wi
 .g{font-size:2.25rem;line-height:1.1;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.g small{font-size:1rem;font-weight:400;letter-spacing:0;color:var(--tblr-secondary)}
 .name{font-weight:600;overflow-wrap:anywhere}.act{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:12px}
 .act .btn{flex:1 1 auto}
-#keep{display:flex;gap:8px;align-items:center;margin:0;padding:0;min-height:0;cursor:pointer}#keep[hidden]{display:none}#keep input{width:2.7rem;height:1.45rem;margin:0;float:none;cursor:pointer}#prefs{margin-bottom:16px}#plist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 32px;padding:8px 18px}.pf{display:flex;gap:16px;align-items:center;padding:10px 0}.pf label{flex:1;margin:0;cursor:pointer}.pf small{display:block;color:var(--tblr-secondary);font-size:.9rem}.pf .form-check{margin:0;padding:0;min-height:0;flex:none}.pf .form-check-input{width:2.7rem;height:1.45rem;margin:0;float:none;display:block;cursor:pointer}.pf select{width:auto;flex:none}.pf.dis{opacity:.55}#perr{margin:0;padding:0 18px}#perr:not(:empty){padding-bottom:14px}
+#keep{display:flex;gap:8px;align-items:center;margin:0;padding:0;min-height:0;cursor:pointer}#keep[hidden]{display:none}#keep input{width:2.7rem;height:1.45rem;margin:0;float:none;cursor:pointer}.hd:has(#alert){display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}#alert{display:flex;gap:10px;align-items:center;margin:0;color:var(--tblr-secondary)}#alert[hidden]{display:none}#alert select{width:auto}#prefs{margin-bottom:16px}#plist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 32px;padding:8px 18px}.pf{display:flex;gap:16px;align-items:center;padding:10px 0}.pf label{flex:1;margin:0;cursor:pointer}.pf small{display:block;color:var(--tblr-secondary);font-size:.9rem}.pf .form-check{margin:0;padding:0;min-height:0;flex:none}.pf .form-check-input{width:2.7rem;height:1.45rem;margin:0;float:none;display:block;cursor:pointer}.pf select{width:auto;flex:none}.pf.dis{opacity:.55}#perr{margin:0;padding:0 18px}#perr:not(:empty){padding-bottom:14px}
 #cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px;align-items:start}.hd{padding:14px 18px;border-bottom:1px solid var(--tblr-border-color)}
 .sp{display:flex;align-items:center;gap:12px;padding:10px 18px;border-top:1px solid var(--tblr-border-color)}.sp:first-child{border:0}.sp svg{width:44px;flex:none}.sp .t{flex:1;min-width:0}.sp .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .off{opacity:.55}.empty{padding:22px 18px;color:var(--tblr-secondary);margin:0}
@@ -38,7 +38,7 @@ dialog h3{font-size:1.15rem;margin:0 0 14px}.err{color:var(--warn);min-height:1.
 <section id="hello" class="card" hidden><img src="/icon.png" alt=""><h2 data-en="Connect your printer">Yazıcını bağla</h2><div id="found" class="found"></div><div class="d-flex justify-content-center gap-2 flex-wrap"><button class="btn" id="again" data-en="Search again">Yeniden ara</button><button class="btn" id="cfg2" data-en="Enter IP address">IP adresini elle gir</button></div></section>
 <section id="job" class="card" hidden></section><section id="slots" aria-label="Takılı filamentler" data-en="Loaded filaments"></section>
 <section id="prefs" class="card" hidden><div class="hd"><h2 data-en="Printer features">Yazıcı özellikleri</h2></div><div id="plist"></div><p class="warn" id="perr" role="alert"></p></section>
-<div id="cols"><section class="card"><div class="hd"><h2 data-en="My spools">Makaralarım</h2></div><div id="spools"></div></section>
+<div id="cols"><section class="card"><div class="hd"><h2 data-en="My spools">Makaralarım</h2><label id="alert" hidden><span data-en="Notify me at">Azalınca bildir</span><select class="form-select" id="alertg"></select></label></div><div id="spools"></div></section>
 <section class="card"><div class="hd"><h2 data-en="Print history">Baskı geçmişi</h2></div><div id="hist"></div></section></div>
 </main><dialog id="dlg"><form method="dialog" id="form"></form></dialog>
 <script>
@@ -71,11 +71,11 @@ function draw(){
  st.textContent=!host?t("Yazıcı bağlı değil","No printer connected"):S.error||(l?names[l.state]||l.state:"");
  document.documentElement.dataset.pref=S.theme;th();for(const b of $("theme").children)b.setAttribute("aria-pressed",b.dataset.tema==S.theme);
  const tm=l&&l.left!=null?`<div id="times"><span>${t("Kalan","Left")}<b>${dur(l.left)}</b></span><span>${t("Toplam süre","Total time")}<b>${dur(l.total)}</b></span>${l.state=="printing"?`<span>${t("Tahmini bitiş","Finishes around")}<b>${clock(l.left)}</b></span>`:""}</div>`:"";
- const key=JSON.stringify([tm,S.slots,S.spools,S.entries,S.cur,host,S.keep,S.tray,S.prefs,!!S.error,l&&[l.tool,l.state,l.layer,l.filename]]);if(key==last)return;last=key;
+ const key=JSON.stringify([tm,S.slots,S.spools,S.entries,S.cur,host,S.keep,S.tray,S.alert,S.prefs,!!S.error,l&&[l.tool,l.state,l.layer,l.filename]]);if(key==last)return;last=key;
  $("hello").hidden=!!host;if(!host&&!scanned){scanned=true;scan($("found"),$("again"))}$("slots").hidden=!host;$("cfg").hidden=!host;$("cols").hidden=!host&&!S.spools.length;
  const run=l&&["printing","paused"].includes(l.state);$("job").hidden=!run;
  if(run)$("job").innerHTML=`<div class="r"><b>${esc(l.filename)}</b>${l.layers?`<span>${t("Katman","Layer")} ${l.layer??0} / ${l.layers}</span>`:""}</div>${l.total?`<div class="progress"><div class="progress-bar bg-primary" style="width:${100*(1-l.left/l.total)}%"></div></div>`:""}${tm}`;
- $("keep").hidden=!S.tray;$("keepon").checked=S.keep;
+ $("keep").hidden=!S.tray;$("keepon").checked=S.keep;$("alert").hidden=!S.tray;$("alertg").value=S.alert;
  const P=S.prefs,rows=PF.filter(p=>p[0]in P);$("prefs").hidden=!host||!rows.length;
  $("plist").innerHTML=rows.map(([k,name,hint,need,opts])=>{const dis=S.error||(need&&!P[need]);return`<div class="pf ${dis?"dis":""}"><label for="p_${k}">${name}<small>${hint}</small></label>${opts?`<select class="form-select" id="p_${k}" data-pref="${k}" ${dis?"disabled":""}>${opts.map(([v,n])=>`<option value="${v}" ${P[k]==v?"selected":""}>${n}</option>`).join("")}</select>`:`<span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="p_${k}" data-pref="${k}" ${P[k]?"checked":""} ${dis?"disabled":""}></span>`}</div>`}).join("");
  $("slots").innerHTML=S.slots.map((s,i)=>{
@@ -114,6 +114,8 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
  else if(d.link){const[i,s]=d.link.split(",").map(Number);run_(()=>api("/api/slot/link",{slot:i,spool:s}))}
  else if(d.arc)run_(()=>api("/api/spool",{id:+d.arc,archived:!spool(+d.arc).archived}));else if(d.undo)run_(()=>api("/api/undo",{id:+d.undo}))});
 if(EN)$("keep").title=$("keep").dataset.enTitle;
+$("alertg").innerHTML=[0,50,100,150,200,300].map(g=>`<option value="${g}">${g?g+" g":t("Kapalı","Off")}</option>`).join("");
+$("alertg").onchange=async e=>{try{await api("/api/alert",{grams:+e.target.value})}catch(x){}last="";draw()};
 $("keepon").onchange=async e=>{const el=e.target;try{await api("/api/keep",{on:el.checked})}catch(x){el.checked=!el.checked}};
 document.addEventListener("change",async e=>{const k=e.target.dataset.pref;if(!k)return;const el=e.target,id=el.id;el.disabled=true;$("perr").textContent="";
  try{await api("/api/pref",{key:k,value:el.type=="checkbox"?+el.checked:el.value})}catch(x){$("perr").textContent=x.message}last="";draw();$(id)?.focus()});

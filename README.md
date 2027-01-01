@@ -17,6 +17,8 @@ The app is not code-signed, so Windows may show "Windows protected your PC" the 
 
 Under **Printer features** you can turn auto refill, refill with a different color, tangle detection (and its sensitivity) and the end-of-print light on or off. The printer's Auto Mapping setting can only be changed on its own screen.
 
+On Windows, the app notifies you when a loaded spool drops to 100 g, or when it may not be enough for the current print. Change the amount or turn it off with **Notify me at** next to **My spools**.
+
 On Windows, turn on **Keep running** at the top and closing the window leaves the app running in the icon at the bottom right. Click the icon to open it again, or right-click it and choose **Quit** to close it completely.
 
 The app sends something to the printer only when you change one of these settings; otherwise it just reads. Your records stay on your computer:
@@ -42,6 +44,8 @@ Program bilgisayarın diline göre Türkçe veya İngilizce açılır; sağ üst
 Program imzasız olduğu için ilk açılışta Windows "Bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**. Mac'te **Sistem Ayarları → Gizlilik ve Güvenlik** bölümünden izin ver.
 
 **Yazıcı özellikleri** bölümünden filament bitince otomatik devam etmeyi, farklı renkle devam etmeyi, dolanma algılamayı (ve hassasiyetini) ve baskı sonunda ışığın kapanmasını açıp kapatabilirsin. Otomatik eşleme ayarı yalnızca yazıcının kendi ekranından değiştirilebilir.
+
+Windows'ta takılı bir makara 100 grama düşünce veya süren baskıya yetmeyecek gibi görününce program bildirim gösterir. Gramı **Makaralarım** başlığının yanındaki **Azalınca bildir** seçeneğinden değiştirebilir veya kapatabilirsin.
 
 Windows'ta üstteki **Açık kal** seçeneğini açarsan pencereyi kapattığında program sağ alttaki simgede çalışmaya devam eder. Yeniden açmak için simgeye tıkla, tamamen kapatmak için sağ tıklayıp **Çıkış** seç.
 

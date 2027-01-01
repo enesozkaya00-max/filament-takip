@@ -29,6 +29,7 @@ FILES = {"/": ("index.html", "text/html"), "/tabler.min.css": ("tabler.min.css",
          "/icon.png": ("icon.png", "image/png")}
 PORTS = range(8377, 8387)
 SLOTS = 4
+ALERTS = (0, 50, 100, 150, 200, 300)     # kaç gram kalınca bildirilsin; 0 = bildirme
 ACTIVE = ("printing", "paused")
 AREA_MM2 = math.pi * (1.75 / 2) ** 2
 DENSITY = {"PLA": 1.24, "PETG": 1.27, "PET": 1.27, "PCTG": 1.23, "ABS": 1.04, "ASA": 1.07,
@@ -57,6 +58,9 @@ EN = {
     "Geçerli bir ağırlık gir": "Enter a valid weight", "Makara bulunamadı": "Spool not found",
     "Bu makara başka bir slotta takılı görünüyor": "This spool appears to be loaded in another slot",
     "Takılı makara arşivlenemez": "A loaded spool can't be archived",
+    "Filament azalıyor": "Filament is running low", "Filament yetmeyebilir": "Filament may run out",
+    "Slot {slot}, {name}: {left} g kaldı.": "Slot {slot}, {name}: {left} g left.",
+    "Bu baskıya {need} g daha gerekiyor.": "This print needs {need} g more.",
     "Aç": "Open", "Çıkış": "Quit",
     "Program burada çalışmaya devam ediyor.": "The app is still running here.",
     "Geçersiz ayar": "Invalid setting", "Yazıcı bağlı değil": "The printer isn't connected",
@@ -322,6 +326,7 @@ class Tracker:
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.error = "Yazıcı adresi girilmedi"
+        self.on_notify = None     # bildirim gösterebilen sistemde atanır: f(başlık, metin)
         self.on_keep = None       # sağ alt simge kurulunca atanır; yoksa Açık kal desteklenmiyor
         self.live = None
         self.prefs, self.pref_rev = {}, 0
@@ -331,7 +336,7 @@ class Tracker:
         self.saved_at = 0
         self.d = {"printer": {}, "spools": [], "slots": [None] * SLOTS, "entries": [],
                   "jobs": {}, "baseline": None, "cur": None, "next_id": 1, "theme": "auto", "lang": None,
-                  "keep": False}
+                  "keep": False, "alert": 100}
         if self.path.exists():
             saved = json.loads(self.path.read_text("utf-8"))
             saved.setdefault("lang", "tr")      # yalnız Türkçe olan sürümden geçiş: dil değişmesin
@@ -553,6 +558,51 @@ class Tracker:
                 changed = True
             if changed or self.dirty:
                 self.save(force=not (cur and active))
+            self.check_alerts()
+
+    # ---- azalma bildirimi
+    def need(self):
+        """Süren baskının her slottan daha kaç gram kullanacağı."""
+        cur = self.d["jobs"].get(self.d["cur"]) if self.d["cur"] else None
+        if not cur:
+            return [0.0] * SLOTS
+        return [max(0.0, p - d) * self.g_per_mm(cur, i)
+                for i, (p, d) in enumerate(zip(self.plan(cur), cur["slots_mm"]))]
+
+    def check_alerts(self):
+        """Her makara için bir kez 'azalıyor', her baskı için bir kez 'yetmeyebilir' der."""
+        limit = self.d["alert"]
+        if not limit or not self.on_notify:
+            return
+        for i, need in enumerate(self.need()):
+            slot = self.d["slots"][i]
+            s = self.spool(slot["spool"]) if slot and slot["exist"] and slot["spool"] else None
+            if not s:
+                continue
+            left = max(0.0, self.remaining(s))
+            low = left <= limit
+            tell_low = low and not s.get("told_low")
+            tell_short = need > left and s.get("told_job") != self.d["cur"]
+            if low != bool(s.get("told_low")):
+                s["told_low"] = low         # ağırlık düzeltilip eşiğin üstüne çıkınca yeniden kurulur
+                self.dirty = True
+            if not tell_low and not tell_short:
+                continue
+            name = s["name"] or " ".join(s[k] for k in ("vendor", "type", "sub") if s[k] and s[k] != "NONE")
+            text = tr("Slot {slot}, {name}: {left} g kaldı.").format(slot=i + 1, name=name, left=round(left))
+            if need > left:
+                s["told_job"] = self.d["cur"]
+                text += " " + tr("Bu baskıya {need} g daha gerekiyor.").format(need=math.ceil(need))
+            self.save()
+            self.on_notify(tr("Filament yetmeyebilir") if need > left else tr("Filament azalıyor"), text)
+
+    def set_alert(self, grams):
+        if isinstance(grams, bool) or grams not in ALERTS or not self.on_notify:
+            raise UserError("Geçersiz ayar")
+        with self.lock:
+            self.d["alert"] = grams
+            self.save()
+        self.on_keep()
 
     def sync_history(self, rows, ps, cfg, active, used, fresh):
         num = lambda r: int(r["job_id"], 16)
@@ -671,7 +721,8 @@ class Tracker:
             slot, grams = self._slot(i), self._grams(grams)
             s = {k: slot[k] for k in IDENT}
             s.update(id=self.new_id(), name=str(name or "").strip()[:60], initial=grams, used=0.0,
-                     uids=[], archived=False, last_seen=time.time())
+                     uids=[], archived=False, last_seen=time.time(),
+                     told_low=grams <= self.d["alert"])      # az gramı kullanıcı kendi girdi, bildirme
             old = self.spool(slot["spool"]) if slot["spool"] else None
             if old and slot["uid"] in old["uids"]:
                 old["uids"].remove(slot["uid"])
@@ -701,6 +752,7 @@ class Tracker:
                 grams = self._grams(grams, allow_zero=True)
                 s["initial"] = max(s["initial"], grams)
                 s["used"] = s["initial"] - grams
+                s["told_low"] = grams <= self.d["alert"]
             if name is not None:
                 s["name"] = str(name).strip()[:60]
             if archived is not None:
@@ -761,15 +813,12 @@ class Tracker:
 
     def state(self):
         with self.lock:
-            cur = self.d["jobs"].get(self.d["cur"]) if self.d["cur"] else None
-            need = [0.0] * SLOTS
-            if cur:
-                need = [max(0.0, p - d) * self.g_per_mm(cur, i)
-                        for i, (p, d) in enumerate(zip(self.plan(cur), cur["slots_mm"]))]
+            need = self.need()
             p = self.d["printer"]
             return {
                 "app": "filament-takip", "theme": self.d["theme"],
-                "keep": bool(self.d["keep"]), "tray": bool(self.on_keep), "printer": {"host": p.get("host", ""), "has_key": bool(p.get("api_key"))},
+                "keep": bool(self.d["keep"]), "tray": bool(self.on_keep), "alert": self.d["alert"],
+                "printer": {"host": p.get("host", ""), "has_key": bool(p.get("api_key"))},
                 "error": self.error and tr(self.error), "live": self.live,
                 "prefs": self.prefs,
                 "slots": [s and dict({k: v for k, v in s.items() if k not in ("uid", "pending")},
@@ -792,6 +841,7 @@ def make_handler(tracker, local_only, show=lambda: None):
         "/api/pref": lambda b: tracker.set_pref(b.get("key"), b.get("value")),
         "/api/theme": lambda b: tracker.set_theme(b.get("theme")),
         "/api/keep": lambda b: tracker.set_keep(b.get("on")),
+        "/api/alert": lambda b: tracker.set_alert(b.get("grams")),
         "/api/lang": lambda b: tracker.set_lang(b.get("lang")),
         "/api/undo": lambda b: tracker.undo(b.get("id")),
     }
@@ -957,7 +1007,7 @@ def main():
 def add_tray(window, tracker):
     """Windows'ta sağ alttaki simge. Açık kal etkinken pencereyi kapatmak onu yalnızca gizler."""
     from System import Action
-    from System.Windows.Forms import CloseReason, ContextMenuStrip, FormWindowState, MouseButtons, NotifyIcon
+    from System.Windows.Forms import CloseReason, ContextMenuStrip, FormWindowState, MouseButtons, NotifyIcon, ToolTipIcon
     form = window.native
     icon, menu = NotifyIcon(), ContextMenuStrip()
     leaving, told = [], []
@@ -980,7 +1030,7 @@ def add_tray(window, tracker):
         form.Hide()
         if not told:
             told.append(1)
-            icon.ShowBalloonTip(4000, "Filament Takip", tr("Program burada çalışmaya devam ediyor."), 0)
+            icon.ShowBalloonTip(4000, "Filament Takip", tr("Program burada çalışmaya devam ediyor."), ToolTipIcon.Info)
 
     def closed(*_):
         icon.Visible = False
@@ -990,7 +1040,11 @@ def add_tray(window, tracker):
         open_item.Text, quit_item.Text = tr("Aç"), tr("Çıkış")
 
     def refresh():
-        icon.Visible = bool(tracker.d["keep"])
+        # Windows bildirimi yalnızca görünür bir simgeden gösterir
+        icon.Visible = bool(tracker.d["keep"] or tracker.d["alert"])
+
+    def notify(title, text):
+        form.BeginInvoke(Action(lambda: icon.ShowBalloonTip(10000, title, text, ToolTipIcon.Warning)))
 
     def setup():
         nonlocal open_item, quit_item
@@ -1001,9 +1055,11 @@ def add_tray(window, tracker):
         menu.Opening += label
         icon.Icon, icon.Text, icon.ContextMenuStrip = form.Icon, "Filament Takip", menu
         icon.MouseClick += lambda _, e: show() if e.Button == MouseButtons.Left else None
+        icon.BalloonTipClicked += show
         form.FormClosing += closing
         form.FormClosed += closed
         refresh()
+        tracker.on_notify = notify
         tracker.on_keep = lambda: form.BeginInvoke(Action(refresh))
 
     open_item = quit_item = None

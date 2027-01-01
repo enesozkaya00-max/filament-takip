@@ -142,6 +142,38 @@ class T(unittest.TestCase):
         self.t.new_spool(0, 1000); self.u.start("z"); self.t.poll(); self.u.extrude(100); self.t.poll()
         self.u.end(); self.t.poll(); self.assertEqual(self.u.posts, [])
 
+    def test_azalinca_bir_kez_bildirir(self):
+        self.t.new_spool(0, 130, "Kirmizi"); msgs = []
+        self.t.on_keep = lambda: None
+        self.u.start("n", (20000,), (60,)); self.t.poll(); self.u.extrude(5000); self.t.poll()     # 115 g
+        self.t.on_notify = lambda *m: msgs.append(m)
+        self.t.poll(); self.assertEqual(msgs, [])
+        self.u.extrude(6000); self.t.poll(); self.t.poll()                                          # 97 g
+        self.assertEqual(len(msgs), 1); self.assertIn("97 g", msgs[0][1]); self.assertIn("Kirmizi", msgs[0][1])
+        self.restart(); self.t.on_keep = lambda: None; self.t.on_notify = lambda *m: msgs.append(m)
+        self.t.poll(); self.assertEqual(len(msgs), 1)                   # yeniden açılınca tekrarlamaz
+        sid = self.t.d["slots"][0]["spool"]
+        self.t.edit(sid, 500); self.t.poll(); self.t.edit(sid, 101); self.t.poll(); self.assertEqual(len(msgs), 1)
+        self.u.extrude(1000); self.t.poll(); self.assertEqual(len(msgs), 2)     # yeniden doldurulunca yine bildirir
+
+    def test_baskiya_yetmeyecekse_bildirir(self):
+        msgs = []; self.t.on_keep = lambda: None; self.t.on_notify = lambda *m: msgs.append(m)
+        self.t.new_spool(0, 200)
+        self.u.start("y", (100000,), (300,)); self.t.poll(); self.t.poll()
+        self.assertEqual(len(msgs), 1); self.assertIn("300 g", msgs[0][1])
+        self.u.extrude(1000); self.t.poll(); self.assertEqual(len(msgs), 1)
+
+    def test_bildirim_kapatilabilir_ve_girilen_az_gram_bildirilmez(self):
+        msgs = []
+        with self.assertRaises(UserError): self.t.set_alert(50)         # bildirim desteklenmiyor
+        self.t.on_keep = lambda: None; self.t.on_notify = lambda *m: msgs.append(m)
+        self.t.new_spool(0, 80); self.t.poll(); self.assertEqual(msgs, [])
+        for bad in (True, 75, "50", None):
+            with self.assertRaises(UserError): self.t.set_alert(bad)
+        self.t.set_alert(0); self.t.new_spool(1, 120)
+        self.u.start("k", (0, 30000), (0, 90)); self.t.poll(); self.u.extrude(20000, 1); self.t.poll()
+        self.assertEqual(msgs, [])
+
     def test_kalan_sure(self):
         self.assertEqual(time_left(32115, 3755, 0.04), 28360)
         self.assertAlmostEqual(time_left(1000, 1900, 0.95), 100)    # tahmin aşıldı
